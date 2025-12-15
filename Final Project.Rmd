@@ -1,0 +1,582 @@
+---
+title: "ITMD_514_FINAL_PROJECT"
+author: "Joshua Godwin, Chayasri Kirankumar, Bansari Yadav"
+date: "Due Date 12/02"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+#### 1. Importing the `Institute level` data set
+
+### Introduction
+
+This project investigates whether the cost of attending college significantly affects the average salary of graduates. Using institutional-level data from the U.S. Department of Education College Scorecard, we examine the relationship between tuition costs and graduate earnings.
+
+## Research Question
+
+Does the cost of attending college significantly affect the average salary of graduates?
+
+To answer this, we perform a full analysis including data cleaning, exploratory plots, regression modeling, and model comparison.
+
+### Reading Data 
+
+```{r}
+data <- read.csv("Most-Recent-Cohorts-Scorecard-Elements.csv")
+```
+```{r}
+library(dplyr)
+clean <- data %>%
+  select(INSTNM, TUITIONFEE_IN, TUITIONFEE_OUT, MD_EARN_WNE_P10, ADM_RATE, UGDS) %>%
+  rename(
+    college = INSTNM,
+    tuition_in = TUITIONFEE_IN,
+    tuition_out = TUITIONFEE_OUT,
+    earnings = MD_EARN_WNE_P10,
+    admission_rate = ADM_RATE,
+    undergrads = UGDS
+  )
+clean <- na.omit(clean)
+
+```
+
+
+### 2. Visualizations
+
+
+### a. histogram
+```{r}
+library(ggplot2)
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(bins = 30, fill ="lightblue", color="black",linewidth = 0.5) +
+  labs(title = "Distribution of Institution")
+```
+### b. Distribution Analysis 
+
+```{r}
+# 1. Density plot check 
+ggplot(clean, aes(x = earnings)) +
+  geom_density(color="black") +
+  labs(title = "Density Plot of Earnings")
+```
+
+```{r}
+# 3. Boxplot
+clean$tuition_group <- ifelse(clean$tuition_in > median(clean$tuition_in), "High Tuition", "Low Tuition")
+ggplot(clean, aes(x = tuition_group, y = earnings, fill = tuition_group)) +
+  geom_boxplot() +
+  labs(title = "Earnings by Tuition Group")
+```
+```{r}
+# 4. Scatter plot
+ggplot(clean, aes(x = tuition_in, y = earnings)) +
+  geom_point(alpha = 0.5) +
+  labs(title = "Tuition vs Graduate Earnings")
+```
+
+
+```{r}
+ggplot(clean, aes(x = tuition_in, y = earnings)) +
+  geom_boxplot(fill = "lightblue", color = "black") +
+  labs(
+    title = "Boxplot of Graduate Earnings by Institution Type",
+    x = "Institution Type",
+    y = "Median Earnings After Graduation"
+  ) +
+  theme_minimal()
+```
+```{r}
+# Example: layered plot with points + smooth line, custom theme and facets by tuition_group
+ggplot(clean, aes(x = tuition_in, y = earnings, color = tuition_group)) +
+  geom_point(alpha = 0.6, size = 2) +                     # geom_point layer
+  geom_smooth(method = "lm", se = TRUE, linetype = "solid") +  # geom_smooth layer
+  facet_wrap(~ tuition_group) +                           # faceting
+  labs(title = "Tuition vs Median Earnings — layered ggplot2 example",
+       x = "In-state Tuition (USD)", y = "Median Earnings (10 yrs)") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+```{r}
+library(ggplot2)
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "lightblue", color = "black") +
+  geom_density(size = 1) +
+  # normal curve using sample mean & sd
+  stat_function(fun = dnorm,
+                args = list(mean = mean(clean$earnings, na.rm = TRUE),
+                            sd = sd(clean$earnings, na.rm = TRUE)),
+                linetype = "dashed", size = 1, color = "red") +
+  labs(title = "Histogram + Density + Normal Curve",
+       x = "Median Earnings", y = "Density") +
+  theme_minimal()
+```
+ 
+```{r}
+# Base R approach (works fine in Rmd)
+qqnorm(clean$earnings, main = "Q-Q plot of earnings")
+qqline(clean$earnings, col = "darkblue", lwd = 2)
+# ggplot2 approach
+ggplot(clean, aes(sample = earnings)) +
+  stat_qq() +
+  stat_qq_line() +
+  labs(title = "Q-Q plot (ggplot2)") +
+  theme_minimal()
+```
+```{r}
+ggplot(clean, aes(x = tuition_group)) +
+  geom_bar(fill = "lightblue", color = "black") +
+  labs(title = "Count of Institutions by Tuition Group", x = "Tuition Group", y = "Count") +
+  theme_minimal()
+```
+```{r}
+ggplot(clean, aes(x = admission_rate, y = earnings)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "loess", se = TRUE) +
+  labs(title = "Admission rate vs Earnings", x = "Admission Rate", y = "Median Earnings") +
+  theme_minimal()
+```
+ 
+```{r}
+library(reshape2)
+library(broom) 
+# choose numeric columns of interest
+num_df <- clean %>% select(tuition_in, tuition_out, earnings, admission_rate, undergrads) %>% na.omit()
+corr_mat <- round(cor(num_df), 2)
+# melt and plot
+corr_melt <- reshape2::melt(corr_mat)
+ggplot(corr_melt, aes(Var1, Var2, fill = value)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = value), size = 4) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0) +
+  labs(title = "Correlation") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+```{r}
+clean$tuition_bins <- cut_width(clean$tuition_in, width = 3000)
+ggplot(clean, aes(x = tuition_bins, y = earnings)) +
+  geom_boxplot(fill = "lightblue", color = "black") +
+  labs(
+    title = "Earnings by Tuition Bins",
+    x = "Tuition Group (Width = 3000)",
+    y = "Earnings"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# Ensure grouping column exists (use TYPE if available, else tuition_group)
+group_col <- if(!all(is.na(clean$TYPE))) "TYPE" else "tuition_group"
+groups <- as.character(clean[[group_col]])
+
+# Define a color palette (expand if more groups)
+pal_all <- c("red", "lightgreen", "lightblue", "black", "purple", "brown")
+uniq_grps <- unique(groups)
+pal <- setNames(pal_all[1:length(uniq_grps)], uniq_grps)
+
+# Create color vector for each point
+cols <- pal[groups]
+
+# Base R scatter plot: earnings ~ tuition_in
+plot(clean$tuition_in, clean$earnings,
+     col = cols,
+     pch = 19,
+     xlab = "In-state Tuition",
+     ylab = "Median Earnings (10 yrs)",
+     main = paste("Earnings vs Tuition (colored by", group_col, ")"))
+
+# Add a legend placed at top-right inside plot area using par("usr") for coordinates
+usr <- par("usr")  # c(x1, x2, y1, y2)
+xpos <- usr[2] - 0.02 * (usr[2] - usr[1])
+ypos <- usr[4] - 0.02 * (usr[4] - usr[3])
+
+legend(x = xpos, y = ypos, 
+       legend = uniq_grps,
+       col = pal[uniq_grps], pch = 19, 
+       xjust = 1, yjust = 1, bg = "white")
+```
+```{r}
+#Discrete Variable: Categorizing Admission Rate
+# Create discrete variable for admission selectivity
+clean$admission_level <- cut(
+  clean$admission_rate,
+  breaks = c(0, 0.4, 0.7, 1),
+  labels = c("Highly Selective", "Moderately Selective", "Less Selective"),
+  include.lowest = TRUE
+)
+
+# Bar plot of the new discrete variable
+library(ggplot2)
+ggplot(clean, aes(x = admission_level)) +
+  geom_bar(fill = "lightblue", color = "black") +
+  labs(title = "Distribution of Colleges by Admission Selectivity",
+       x = "Selectivity Level",
+       y = "Count") +
+  theme_minimal()
+
+```
+```{r}
+#Discrete Variable: Tuition Category (Low / Medium / High)
+# Three-level tuition category
+clean$tuition_category <- cut(
+  clean$tuition_in,
+  breaks = quantile(clean$tuition_in, probs = c(0, 0.33, 0.66, 1), na.rm = TRUE),
+  labels = c("Low Tuition", "Medium Tuition", "High Tuition"),
+  include.lowest = TRUE
+)
+
+# Bar plot
+ggplot(clean, aes(x = tuition_category)) +
+  geom_bar(fill = "lightblue", color = "black") +
+  labs(title = "Institutions by Tuition Category",
+       x = "Tuition Category",
+       y = "Count") +
+  theme_minimal()
+
+```
+#BINOMIAL DISTRIBUTION
+```{r}
+#Binomial distribution Using “High Earnings” as the success 
+
+clean$high_income <- ifelse(clean$earnings > median(clean$earnings, na.rm=TRUE), 1, 0)
+
+p <- mean(clean$high_income, na.rm=TRUE)   # overall probability of high earning
+n <- 40
+x <- c(0, 1)
+
+headsInRepeatedSampling10Reps <- replicate(
+  10, sum(sample(x, size=n, replace=TRUE, prob=c(1-p, p)))
+)
+
+headsInRepeatedSampling100Reps <- replicate(
+  100, sum(sample(x, size=n, replace=TRUE, prob=c(1-p, p)))
+)
+
+headsInRepeatedSampling10000Reps <- replicate(
+  10000, sum(sample(x, size=n, replace=TRUE, prob=c(1-p, p)))
+)
+
+par(mfrow=c(1,3))
+hist(headsInRepeatedSampling10Reps, main="High Income: 10 reps", xlab="Success count")
+hist(headsInRepeatedSampling100Reps, main="100 reps", xlab="Success count")
+hist(headsInRepeatedSampling10000Reps, main="10000 reps", xlab="Success count")
+```
+#NORMAL DISTIBUTION
+```{r}
+# NORMAL DISTRIBUTION FIT FOR EARNINGS
+earn <- clean$earnings
+
+mean_earn <- mean(earn)
+sd_earn <- sd(earn)
+
+mean_earn
+sd_earn
+
+```
+```{r}
+library(ggplot2)
+
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(aes(y = ..density..), bins = 30,
+                 fill = "lightblue", color = "black") +
+  stat_function(fun = dnorm,
+                args = list(mean = mean(clean$earnings),
+                            sd = sd(clean$earnings)),
+                color = "red", size = 1) +
+  labs(title = "Earnings with Fitted Normal Curve",
+       x = "Median Earnings", y = "Density") +
+  theme_minimal()
+
+```
+```{r}
+# Generate synthetic normal data with same mean & sd
+normal_sim <- rnorm(10000, mean = mean(clean$earnings), sd = sd(clean$earnings))
+# Plot
+hist(normal_sim, breaks = 40, col = "lightblue",
+     main = "Simulated Normal Distribution",
+     xlab = "Simulated Earnings")
+
+```
+```{r}
+qqnorm(clean$earnings, main = "Q-Q Plot for Earnings (Normality Check)")
+qqline(clean$earnings, col = "red", lwd = 2)
+
+```
+
+```{r}
+clean$tuition_group <- ifelse(clean$tuition_in > median(clean$tuition_in), 
+                              "High Tuition", "Low Tuition")
+
+clean$earnings_group <- ifelse(clean$earnings > median(clean$earnings),
+                               "High Earnings", "Low Earnings")
+
+```
+
+```{r}
+library(ggplot2)
+
+ggplot(clean, aes(x = tuition_group)) +
+  geom_bar(aes(fill = earnings_group)) +
+  labs(title = "Tuition Group vs Earnings Group",
+       x = "Tuition Category",
+       y = "Count",
+       fill = "Earnings Category")
+
+
+```
+
+```{r}
+ggplot(clean, aes(x = tuition_group)) +
+  geom_bar(aes(fill = earnings_group), position = "fill") +
+  labs(title = "Proportion of Earnings Group Within Tuition Levels",
+       x = "Tuition Category",
+       y = "Proportion",
+       fill = "Earnings Category")
+
+```
+```{r}
+ggplot(clean, aes(x = tuition_group)) +
+  geom_bar(aes(fill = earnings_group), position = "fill") +
+  coord_flip() +
+  labs(title = "Earnings Proportion by Tuition Group (Horizontal)",
+       x = "",
+       y = "Proportion",
+       fill = "Earnings Group")
+
+```
+```{r}
+ggplot(clean) +
+  geom_count(aes(x = tuition_group, y = earnings_group)) +
+  labs(title = "Count Plot of Tuition Group vs Earnings Group",
+       x = "Tuition Group",
+       y = "Earnings Group")
+
+```
+#Visualization on One Continuous and One Discrete Variables using Histogram with Overlay In R
+```{r}
+#Histogram with Overlay Using Fill
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(aes(fill = tuition_group), bins = 30) +
+  labs(title = "Earnings Distribution by Tuition Group",
+       x = "Median Earnings",
+       y = "Count",
+       fill = "Tuition Group")
+
+```
+```{r}
+#Histogram with Black Outline
+
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(aes(fill = tuition_group), bins = 30, color = "black") +
+  labs(title = "Earnings Distribution by Tuition Group (with outline)",
+       x = "Median Earnings",
+       y = "Count",
+       fill = "Tuition Group")
+
+```
+#Normalized Histogram (position = "fill")
+```{r}
+##Normalized Histogram (position = "fill")
+ggplot(clean, aes(x = earnings)) +
+  geom_histogram(aes(fill = tuition_group), bins = 30,
+                 color = "black", position = "fill") +
+  labs(title = "Normalized Earnings Histogram by Tuition Group",
+       x = "Median Earnings",
+       y = "Proportion",
+       fill = "Tuition Group")
+
+```
+#Visualization on One Continuous and One Discrete Variables using Boxplot In R
+```{r}
+#Basic Boxplot (Earnings by Tuition Group)
+ggplot(clean, aes(x = tuition_group, y = earnings)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Boxplot of Earnings by Tuition Group",
+       x = "Tuition Group",
+       y = "Median Earnings")
+
+```
+```{r}
+#Horizontal Boxplot (Using coord_flip() )
+ggplot(clean, aes(x = reorder(tuition_group, earnings, FUN = median),
+                  y = earnings)) +
+  geom_boxplot(fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Earnings by Tuition Group (Horizontal Boxplot)",
+       x = "Tuition Group (Ordered by Median Earnings)",
+       y = "Median Earnings")
+
+
+```
+
+#Visualization on Two Continuous Variables In R
+```{r}
+#Earnings vs Tuition (Base R Scatterplot)
+plot(earnings ~ tuition_in, 
+     data = clean,
+     main = "Earnings vs In-state Tuition",
+     xlab = "In-state Tuition",
+     ylab = "Median Earnings 10 Years After Graduation",
+     col = "blue",
+     pch = 19)
+
+```
+
+```{r}
+#Earnings vs Tuition Out-of-State
+plot(earnings ~ tuition_out, 
+     data = clean,
+     main = "Earnings vs Out-of-state Tuition",
+     xlab = "Out-of-state Tuition",
+     ylab = "Median Earnings",
+     col = "darkgreen",
+     pch = 19)
+
+```
+```{r}
+#Admission Rate vs Earnings
+plot(earnings ~ admission_rate,
+     data = clean,
+     main = "Admission Rate vs Earnings",
+     xlab = "Admission Rate",
+     ylab = "Median Earnings",
+     col = "darkgreen",
+     pch = 19)
+
+```
+```{r}
+#Undergraduates vs Tuition
+plot(tuition_in ~ undergrads,
+     data = clean,
+     main = "Undergraduate Population vs Tuition",
+     xlab = "Number of Undergraduates",
+     ylab = "In-state Tuition",
+     col = "darkgreen",
+     pch = 19)
+
+```
+
+###  Two-Sample T-Test: High vs Low Tuition Groups
+
+## We compare earnings between colleges with above-median tuition (“High Tuition”) and below-median tuition (“Low Tuition”).
+
+# Hypotheses:
+Null Hypothesis: The mean graduate earnings are the same for high-tuition and low-tuition colleges.
+
+Alternative Hypothesis: The mean graduate earnings differ between high-tuition and low-tuition colleges.
+> $H_0: \mu High tuition = \mu Low tuition$
+>$H_1: \mu High tuitioin != \mu Low tuition$
+
+```{r}
+
+median_tuition <- median(clean$tuition_in, na.rm = TRUE)
+
+clean$tuition_group2 <- ifelse(clean$tuition_in > median_tuition, 
+                               "High Tuition", "Low Tuition")
+
+earn_high <- clean$earnings[clean$tuition_group2 == "High Tuition"]
+earn_low  <- clean$earnings[clean$tuition_group2 == "Low Tuition"]
+
+# Two-sample t-test
+t_test_result <- t.test(earn_high, earn_low)
+t_test_result
+```
+
+
+# Training
+```{r}
+sample_size <- floor(0.7 * nrow(clean))
+train_idx <- sample(seq_len(nrow(clean)), size = sample_size)
+
+collegeTraining <- clean[train_idx, ]
+collegeTest     <- clean[-train_idx, ]
+
+summary(collegeTraining)
+```
+
+# Full linear regression model
+```{r}
+linreg_mod <- lm(earnings ~ tuition_in + tuition_out + admission_rate + undergrads,
+                 data = collegeTraining)
+
+summary(linreg_mod)
+```
+
+
+```{r}
+pred_linreg <- predict(linreg_mod, newdata = collegeTest)
+
+mae_linreg <- mean(abs(pred_linreg - collegeTest$earnings))
+mse_linreg <- mean((pred_linreg - collegeTest$earnings)^2)
+
+mae_linreg
+mse_linreg
+```
+
+
+# Fordward stepwise model
+```{r}
+#Fordward Selection
+library(leaps)
+
+subset_forward <- regsubsets(
+  earnings ~ tuition_in + tuition_out + admission_rate + undergrads,
+  data = collegeTraining,
+  nvmax = 4
+)
+
+summary(subset_forward)
+
+
+```
+
+```{r}
+#Best model
+forward_summary <- summary(subset_forward)
+which.max(forward_summary$adjr2)   # index of best model
+
+```
+
+```{r}
+forward_mod <- lm(earnings ~ tuition_in + admission_rate, 
+                  data = collegeTraining)
+
+summary(forward_mod)
+```
+
+```{r}
+#Predict and evaluate
+pred_forward <- predict(forward_mod, newdata = collegeTest)
+
+mae_forward <- mean(abs(pred_forward - collegeTest$earnings))
+mse_forward <- mean((pred_forward - collegeTest$earnings)^2)
+
+mae_forward
+mse_forward
+
+```
+
+# Backward stepwise model
+```{r}
+#Backward stepwise regression
+full_model <- lm(earnings ~ tuition_in + tuition_out + admission_rate + undergrads,
+                 data = collegeTraining)
+
+backward_mod <- step(full_model, direction = "backward")
+summary(backward_mod)
+
+pred_backward <- predict(backward_mod, newdata = collegeTest)
+
+mae_backward <- mean(abs(pred_backward - collegeTest$earnings))
+mse_backward <- mean((pred_backward - collegeTest$earnings)^2)
+
+mae_backward
+mse_backward
+
+```
+
+
+
+
